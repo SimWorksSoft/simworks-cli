@@ -1,0 +1,13 @@
+{
+  "product": "fd",
+  "products": {
+    "fd": {
+      "home": "/Applications/SimWorks FD Solutions.app",
+      "python_api": "/Applications/SimWorks FD Solutions.app/Contents/api/python"
+    },
+    "interconnect": {
+      "home": "/Applications/SimWorks Interconnect.app",
+      "python_api": "/Applications/SimWorks Interconnect.app/Contents/api/python"
+    }
+  }
+}

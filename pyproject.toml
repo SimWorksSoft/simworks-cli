@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simworks-cli"
+version = "0.1.4"
+description = "CLI for SimWorks FD Solutions and Interconnect (uses product Python APIs on the local machine)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "typer>=0.12",
+    "rich>=13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+windows = ["pyreadline3"]
+
+[project.urls]
+Homepage = "https://github.com/SimWorksSoft/simworks-cli"
+Repository = "https://github.com/SimWorksSoft/simworks-cli"
+
+[project.scripts]
+simworks-cli = "simworks_cli.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["simworks_cli*"]
