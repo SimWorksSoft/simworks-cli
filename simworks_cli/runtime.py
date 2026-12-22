@@ -32,6 +32,16 @@ def state_path(product: Product) -> Path:
 
 
 def load_state(product: Product) -> Optional[dict[str, Any]]:
+    env_port = os.environ.get("SIMWORKS_GUI_PORT", "").strip()
+    if env_port.isdigit():
+        return {
+            "pid": os.getppid(),
+            "host": "127.0.0.1",
+            "port": int(env_port),
+            "product": product,
+            "hide": False,
+            "ready": True,
+        }
     path = state_path(product)
     if not path.is_file():
         return None
@@ -113,7 +123,6 @@ class RemoteSession:
         raw = json.dumps(payload, ensure_ascii=False, default=str) + "\n"
         with socket.create_connection((self._host, self._port), timeout=600) as sock:
             sock.sendall(raw.encode("utf-8"))
-            sock.shutdown(socket.SHUT_WR)
             chunks: list[bytes] = []
             while True:
                 buf = sock.recv(65536)
@@ -208,6 +217,16 @@ def open_runtime_session(
 ) -> Iterator[Any]:
     """Yield an attached proxy when available, otherwise a fresh local session."""
     prod = get_product(product)
+    gui_port = os.environ.get("SIMWORKS_GUI_PORT", "").strip()
+    if gui_port.isdigit():
+        # Running inside the live FD GUI: NEVER fall back to spawning a new FD process.
+        remote = RemoteSession(
+            {"pid": os.getppid(), "host": "127.0.0.1", "port": int(gui_port), "product": prod}
+        )
+        remote.ping()
+        yield remote
+        return
+
     if prefer_attached and not force_ephemeral and not host:
         state = load_state(prod)
         if state and _pid_alive(int(state.get("pid") or 0)):
