@@ -101,6 +101,11 @@ workspace_app = typer.Typer(
     help="Clear workspace / console / globals.",
     no_args_is_help=True,
 )
+kb_app = typer.Typer(
+    name="kb",
+    help="Sync and search the SimWorks knowledge base (FD, Interconnect, Script Commands, Cases).",
+    no_args_is_help=True,
+)
 app.add_typer(config_app, name="config")
 app.add_typer(solve_app, name="solve")
 app.add_typer(object_app, name="object")
@@ -108,6 +113,7 @@ app.add_typer(material_app, name="material")
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(group_app, name="group")
 app.add_typer(workspace_app, name="workspace")
+app.add_typer(kb_app, name="kb")
 console = Console()
 err_console = Console(stderr=True)
 
@@ -1475,6 +1481,125 @@ def config_clear_python_api_cmd() -> None:
     prod = get_product(OPTIONS.product)
     clear_python_api(prod)
     console.print(f"[green]ok[/green] cleared python_api for product={prod}")
+
+
+# ---------------------------------------------------------------------------
+# Knowledge base (kb)
+# ---------------------------------------------------------------------------
+
+
+@kb_app.command("sync")
+def kb_sync_cmd(
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Force full rebuild of the shared KB index in SimWorks desktop.",
+    ),
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON output."),
+) -> None:
+    """Trigger the running SimWorks desktop app to sync the shared knowledge base."""
+    from .kb import sync_kb
+
+    try:
+        res = sync_kb(force=force)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+    if json_out:
+        console.print_json(data=res)
+        return
+    console.print(
+        f"[green]ok[/green] synced via SimWorks app: "
+        f"pages={res.get('pages', '?')}, articles={res.get('articles', '?')}, chunks={res.get('chunks', '?')}"
+    )
+    console.print(f"cache: {res.get('cache_path', '')}")
+
+
+@kb_app.command("search")
+def kb_search_cmd(
+    query: str = typer.Argument(..., help="Search query (Chinese or English)."),
+    top: int = typer.Option(5, "--top", "-n", min=1, max=50, help="Number of results."),
+    source: Optional[str] = typer.Option(
+        None,
+        "--source",
+        "-s",
+        help="Filter by source: fd, interconnect, script, case.",
+    ),
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON output."),
+) -> None:
+    """Search the shared local SimWorks knowledge base using BM25."""
+    from .kb import search_kb
+
+    try:
+        hits = search_kb(query, top_n=top, source=source)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+    if json_out:
+        console.print_json(data=hits)
+        return
+    if not hits:
+        console.print("[yellow]No matching knowledge-base articles found.[/yellow]")
+        return
+    for i, h in enumerate(hits, 1):
+        title = h["titleZh"] or h["titleEn"] or h["url"]
+        if h["titleEn"] and h["titleEn"].lower() != title.lower():
+            title = f"{title} ({h['titleEn']})"
+        tags = f"  [{', '.join(h['tags'])}]" if h["tags"] else ""
+        console.print(f"[bold]{i}. {title}[/bold]  [dim](score={h['score']}, src={h['source']})[/dim]{tags}")
+        console.print(f"   {h['url']}")
+        if h["excerpt"]:
+            console.print(f"   [dim]{h['excerpt'][:220]}[/dim]")
+
+
+@kb_app.command("doc")
+def kb_doc_cmd(
+    target: str = typer.Argument(..., help="Command name, article title, slug, or URL."),
+    max_chars: int = typer.Option(8000, "--max-chars", min=200, help="Maximum body characters to print."),
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON output."),
+) -> None:
+    """Print full documentation for a command or article from the shared local KB."""
+    from .kb import get_doc
+
+    try:
+        doc = get_doc(target)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+    if json_out:
+        console.print_json(data=doc)
+        return
+    title = doc["titleZh"] or doc["titleEn"] or doc["url"]
+    if doc["titleEn"] and doc["titleEn"].lower() != title.lower():
+        title = f"{title} ({doc['titleEn']})"
+    console.print(f"[bold]{title}[/bold]")
+    console.print(f"URL: {doc['url']}")
+    if doc["tags"]:
+        console.print(f"Tags: {', '.join(doc['tags'])}")
+    if doc["keywordsZh"] or doc["keywordsEn"]:
+        kw = doc["keywordsZh"] or doc["keywordsEn"]
+        console.print(f"Keywords: {kw}")
+    console.print()
+    body = doc["body"] or doc["descriptionZh"] or doc["descriptionEn"]
+    if len(body) > max_chars:
+        body = body[:max_chars] + "\n… (truncated)"
+    console.print(body)
+
+
+@kb_app.command("status")
+def kb_status_cmd(
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON output."),
+) -> None:
+    """Show shared local knowledge-base cache status."""
+    from .kb import kb_status
+
+    info = kb_status()
+    if json_out:
+        console.print_json(data=info)
+        return
+    console.print(f"cache: {info['cache_path']} (exists={info['exists']})")
+    console.print(f"version: {info['version']}  built_at: {info['built_at'] or 'never'}")
+    console.print(
+        f"pages: {info['total_pages']}  articles: {info['total_articles']}  chunks: {info['total_chunks']}"
+    )
+    console.print(f"gui_bridge_available: {info['gui_bridge_available']}")
 
 
 if __name__ == "__main__":
