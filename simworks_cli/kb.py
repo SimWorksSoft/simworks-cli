@@ -42,6 +42,25 @@ def gui_bridge_path() -> Path:
     return CONFIG_DIR / "gui-bridge.json"
 
 
+def rules_path() -> Path:
+    """Return the shared chat_system.md rules/prompt file exported by SimWorks desktop."""
+    return cache_path().parent / "chat_system.md"
+
+
+def get_rules() -> dict[str, Any]:
+    """Read the shared AI assistant rules/prompt file exported by SimWorks desktop."""
+    p = rules_path()
+    if not p.is_file():
+        raise RuntimeError(
+            f"Shared rules file not found at {p}. "
+            "Please launch SimWorks FD Solutions (and open AI Assistant) once so it exports chat_system.md."
+        )
+    return {
+        "path": str(p),
+        "content": p.read_text(encoding="utf-8"),
+    }
+
+
 def normalize_url(url: str) -> str:
     s = url.strip().split("#", 1)[0].rstrip("/")
     s = s.replace("://www.simworks.net", "://simworks.net")

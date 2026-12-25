@@ -48,6 +48,9 @@ simworks-cli kb doc setnamed --max-chars 6000
 # 查看本地共享索引状态与软件 GUI Bridge 是否在线
 simworks-cli kb status
 
+# 读取与软件内置 AI 助手完全一致的最新建模/脚本规则（chat_system.md）
+simworks-cli kb rules
+
 # 触发正在运行的 SimWorks 软件增量同步（或 --force 全量重建）共享知识库
 simworks-cli kb sync
 simworks-cli kb sync --force
@@ -177,6 +180,24 @@ sw> :put x 1.5
 sw> :call loadproject /path/a.mpps
 sw> :quit
 ```
+
+## 对象层级路径、默认命名与等价命令（重要）
+
+1. **顶层对象（禁止加 `FDTD::` / `<Solver>::` 前缀）**：
+   - 所有几何结构（`rectangle`、`circle`、`polygon`、波导等 Structure）、`Structure Group`、`Assembly Group` 以及 Solver 本身，创建时都在**顶层**（与 `FDTD` 同级）。
+   - 直接按名字寻址，如 `simworks-cli select wg_slab` 或 `setnamed("wg_slab", ...)`，**绝不能写成 `FDTD::wg_slab`**（仅当显式放入某结构组时才写 `GroupName::wg_slab`）。
+2. **求解器子节点（必须加 `<Solver>::` 全路径）**：
+   - 仅 **Source**、**Monitor**、**Analysis Group**、**Port Group**（及其下的 Port）以及 FDCharge 所属掺杂/导入对象会挂在 Solver 下，按名寻址必须用 `::` 全路径：
+     - FDTD：`FDTD::<SourceName>`、`FDTD::<MonitorName>`、`FDTD::Analysis Group::<ObjectName>`（支持嵌套）、`FDTD::Port Group::<PortName>`
+     - EME：`EME::Ports::<PortName>`、`EME::<MonitorName>`
+     - FDFD：`FDFD::<SourceName>`、`FDFD::<MonitorName>`、`FDFD::Analysis Group::<ObjectName>`、`FDFD::Port Group::<PortName>`
+     - RCWA：`RCWA::<MonitorName>`
+     - FDCharge：`FDCharge::<ChargeMonitorName>` / `<ConstantDopingName>` / `<DiffusionDopingName>` / `<NewImportName>`
+3. **默认命名与自动编号**：
+   - `Source`、`Monitor` 等既是类别也是新建时的默认对象名，且**不区分具体子类型**（如 Mode Source、Dipole Source 新建默认名均为 `Source`，重名依次编号为 `Source`、`Source_1`、`Source_2`……）。
+   - 想在 `add*` 后拿到准确名字，直接在 `add*` 后执行 `get("name")`（`simworks-cli add` 会自动回显 `Name=...`），或立即 `set("name", "...")` 显式重命名后再按全路径寻址。
+4. **等价监视器别名**：
+   - `addfieldmonitor`、`addpowermonitor`、`adddftmonitor` 三者完全等价（CLI 中 `field_monitor` / `power_monitor` / `dft_monitor` 等价），均创建 Power Monitor（类型 `FDFPMonitor`）。
 
 ## Agent 注意
 

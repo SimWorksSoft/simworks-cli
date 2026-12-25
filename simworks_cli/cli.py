@@ -1129,10 +1129,12 @@ def eval_cmd(
             source = script
         assert source is not None
         with _session() as fd:
-            fd.eval(source)
+            out = fd.eval(source)
     except Exception as exc:  # noqa: BLE001
         _fail(exc)
 
+    if out:
+        console.print(str(out))
     console.print("[green]ok[/green]")
 
 
@@ -1600,6 +1602,23 @@ def kb_status_cmd(
         f"pages: {info['total_pages']}  articles: {info['total_articles']}  chunks: {info['total_chunks']}"
     )
     console.print(f"gui_bridge_available: {info['gui_bridge_available']}")
+
+
+@kb_app.command("rules")
+def kb_rules_cmd(
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON output."),
+) -> None:
+    """Print the shared SimWorks AI assistant rules & prompting guidelines (chat_system.md)."""
+    from .kb import get_rules
+
+    try:
+        data = get_rules()
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+    if json_out:
+        console.print_json(data=data)
+        return
+    console.print(data["content"])
 
 
 if __name__ == "__main__":

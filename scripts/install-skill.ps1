@@ -1,8 +1,9 @@
-# Install skills/simworks-cli/SKILL.md into selected AI agent skill dirs (Windows).
+# Scan local AI agent skill directories and install skills/simworks-cli/SKILL.md (Windows).
 #
 #   .\scripts\install-skill.ps1
 #   .\scripts\install-skill.ps1 -Interactive
-#   .\scripts\install-skill.ps1 -Agents cursor,codex,opencode
+#   .\scripts\install-skill.ps1 -Agents cursor,claude,agents
+#   .\scripts\install-skill.ps1 -Dir "$env:USERPROFILE\.my-agent\skills"
 #   .\scripts\install-skill.ps1 -All
 #   .\scripts\install-skill.ps1 -AllExisting
 #   .\scripts\install-skill.ps1 -List
@@ -12,6 +13,7 @@ param(
     [switch]$AllExisting,
     [switch]$List,
     [string]$Agents = '',
+    [string[]]$Dir = @(),
     [string]$SkillSrc = ''
 )
 
@@ -25,25 +27,114 @@ $RawSkillUrl = if ($env:SIMWORKS_CLI_SKILL_URL) {
 } else {
     'https://raw.githubusercontent.com/SimWorksSoft/simworks-cli/main/skills/simworks-cli/SKILL.md'
 }
+$GenericSkillsDir = Join-Path $env:USERPROFILE '.agents\skills'
 
-$AgentCatalog = @(
-    @{ Id = 'cursor'; Label = 'Cursor'; Path = (Join-Path $env:USERPROFILE '.cursor\skills') }
-    @{ Id = 'claude'; Label = 'Claude Code'; Path = (Join-Path $env:USERPROFILE '.claude\skills') }
-    @{ Id = 'codex'; Label = 'Codex'; Path = (Join-Path $env:USERPROFILE '.codex\skills') }
-    @{ Id = 'opencode'; Label = 'OpenCode'; Path = (Join-Path $env:USERPROFILE '.config\opencode\skills') }
-    @{ Id = 'copilot'; Label = 'GitHub Copilot'; Path = (Join-Path $env:USERPROFILE '.copilot\skills') }
-    @{ Id = 'gemini'; Label = 'Gemini CLI'; Path = (Join-Path $env:USERPROFILE '.gemini\skills') }
-    @{ Id = 'gemini-ag'; Label = 'Gemini Antigravity'; Path = (Join-Path $env:USERPROFILE '.gemini\antigravity\skills') }
-    @{ Id = 'agents'; Label = 'Agents (generic)'; Path = (Join-Path $env:USERPROFILE '.agents\skills') }
-    @{ Id = 'continue'; Label = 'Continue'; Path = (Join-Path $env:USERPROFILE '.continue\skills') }
-    @{ Id = 'trae'; Label = 'Trae'; Path = (Join-Path $env:USERPROFILE '.trae\skills') }
-    @{ Id = 'trae-cn'; Label = 'Trae CN'; Path = (Join-Path $env:USERPROFILE '.trae-cn\skills') }
-    @{ Id = 'qoder'; Label = 'Qoder'; Path = (Join-Path $env:USERPROFILE '.qoder\skills') }
-    @{ Id = 'qoder-cn'; Label = 'Qoder CN'; Path = (Join-Path $env:USERPROFILE '.qoder-cn\skills') }
-    @{ Id = 'lingma'; Label = 'Lingma'; Path = (Join-Path $env:USERPROFILE '.lingma\skills') }
-    @{ Id = 'cherrystudio'; Label = 'Cherry Studio'; Path = (Join-Path $env:USERPROFILE '.cherrystudio\skills') }
-    @{ Id = 'doubao'; Label = 'Doubao'; Path = (Join-Path $env:USERPROFILE 'DoubaoWork\skills') }
-)
+$ExcludedParents = @('.cache', '.local', '.npm', '.yarn', '.pnpm', '.cargo', '.rustup', '.git')
+
+function Get-DerivedMeta([string]$Path) {
+    $homePrefix = $env:USERPROFILE.TrimEnd('\') + '\'
+    $rel = if ($Path.StartsWith($homePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $Path.Substring($homePrefix.Length)
+    } else {
+        $Path
+    }
+    if ($rel -ieq '.agents\skills') {
+        return @{ Id = 'agents'; Label = 'Agents (generic)' }
+    }
+    if ($rel -imatch '^\.config\\([^\\]+)\\skills$') {
+        return @{ Id = $Matches[1].ToLower(); Label = $Matches[1] }
+    }
+    if ($rel -imatch '^\.gemini\\([^\\]+)\\skills$') {
+        return @{ Id = "gemini-$($Matches[1].ToLower())"; Label = "gemini-$($Matches[1])" }
+    }
+    if ($rel -imatch '^\.([^\\]+)\\skills$') {
+        return @{ Id = $Matches[1].ToLower(); Label = $Matches[1] }
+    }
+    if ($rel -imatch '^([^\\]+)\\skills$') {
+        return @{ Id = $Matches[1].ToLower(); Label = $Matches[1] }
+    }
+    $fallback = Split-Path -Leaf (Split-Path -Parent $Path)
+    return @{ Id = $fallback.ToLower(); Label = $fallback }
+}
+
+function Scan-AgentDirs {
+    $results = @()
+    $seen = @{}
+
+    function Add-Entry([string]$Id, [string]$Label, [string]$Path, [bool]$Exists) {
+        $key = $Path.ToLower()
+        if (-not $seen.ContainsKey($key)) {
+            $seen[$key] = $true
+            $script:scanResults += [pscustomobject]@{
+                Id = $Id
+                Label = $Label
+                Path = $Path
+                Exists = $Exists
+            }
+        }
+    }
+
+    $script:scanResults = @()
+
+    # 1. Scan %USERPROFILE%\.*\skills
+    Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name.StartsWith('.') -and ($ExcludedParents -notcontains $_.Name) } |
+        ForEach-Object {
+            $skillsDir = Join-Path $_.FullName 'skills'
+            if (Test-Path -LiteralPath $skillsDir -PathType Container) {
+                $meta = Get-DerivedMeta $skillsDir
+                Add-Entry $meta.Id $meta.Label $skillsDir $true
+            }
+        }
+
+    # 2. Scan %USERPROFILE%\.config\*\skills
+    $configRoot = Join-Path $env:USERPROFILE '.config'
+    if (Test-Path -LiteralPath $configRoot -PathType Container) {
+        Get-ChildItem -LiteralPath $configRoot -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            $skillsDir = Join-Path $_.FullName 'skills'
+            if (Test-Path -LiteralPath $skillsDir -PathType Container) {
+                $meta = Get-DerivedMeta $skillsDir
+                Add-Entry $meta.Id $meta.Label $skillsDir $true
+            }
+        }
+    }
+
+    # 3. Scan %USERPROFILE%\.gemini\*\skills (e.g. antigravity)
+    $geminiRoot = Join-Path $env:USERPROFILE '.gemini'
+    if (Test-Path -LiteralPath $geminiRoot -PathType Container) {
+        Get-ChildItem -LiteralPath $geminiRoot -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            $skillsDir = Join-Path $_.FullName 'skills'
+            if (Test-Path -LiteralPath $skillsDir -PathType Container) {
+                $meta = Get-DerivedMeta $skillsDir
+                Add-Entry $meta.Id $meta.Label $skillsDir $true
+            }
+        }
+    }
+
+    # 4. Scan %USERPROFILE%\DoubaoWork\skills
+    $doubaoDir = Join-Path $env:USERPROFILE 'DoubaoWork\skills'
+    if (Test-Path -LiteralPath $doubaoDir -PathType Container) {
+        Add-Entry 'doubao' 'Doubao' $doubaoDir $true
+    }
+
+    # 5. Always include %USERPROFILE%\.agents\skills as generic fallback
+    Add-Entry 'agents' 'Agents (generic)' $GenericSkillsDir (Test-Path -LiteralPath $GenericSkillsDir -PathType Container)
+
+    return $script:scanResults
+}
+
+function Resolve-IdToTarget([string]$Want, $Discovered) {
+    $hit = $Discovered | Where-Object { $_.Id -ieq $Want } | Select-Object -First 1
+    if ($hit) {
+        return [pscustomobject]@{ Label = $hit.Label; Path = $hit.Path }
+    }
+    switch ($Want.ToLower()) {
+        'agents'   { return [pscustomobject]@{ Label = 'Agents (generic)'; Path = $GenericSkillsDir } }
+        'opencode' { return [pscustomobject]@{ Label = 'opencode'; Path = (Join-Path $env:USERPROFILE '.config\opencode\skills') } }
+        'doubao'   { return [pscustomobject]@{ Label = 'Doubao'; Path = (Join-Path $env:USERPROFILE 'DoubaoWork\skills') } }
+        default    { return [pscustomobject]@{ Label = $Want; Path = (Join-Path $env:USERPROFILE ".$Want\skills") } }
+    }
+}
 
 function Resolve-SkillSrc {
     if ($SkillSrc) { return $SkillSrc }
@@ -69,103 +160,129 @@ function Install-ToRoot([string]$RootDir, [string]$Src) {
     }
 }
 
-function Select-All([bool]$CreateMissing) {
-    $ids = @()
-    foreach ($a in $AgentCatalog) {
-        if ($CreateMissing -or (Test-Path -LiteralPath $a.Path)) {
-            $ids += $a.Id
+function Select-Scanned($Discovered, [bool]$IncludeMissing) {
+    $targets = @()
+    foreach ($a in $Discovered) {
+        if ($IncludeMissing -or $a.Exists) {
+            $targets += [pscustomobject]@{ Label = $a.Label; Path = $a.Path }
         }
     }
-    return $ids
+    return $targets
 }
 
-function Show-List {
+function Show-List($Discovered) {
     $i = 1
-    '{0,-4} {1,-14} {2,-22} {3}' -f '#', 'id', 'name', 'path'
-    foreach ($a in $AgentCatalog) {
-        $marker = if (Test-Path -LiteralPath $a.Path) { '[exists]' } else { '[missing]' }
-        '{0,-4} {1,-14} {2,-22} {3} {4}' -f ("$i)"), $a.Id, $a.Label, $a.Path, $marker
+    '{0,-4} {1,-16} {2,-22} {3}' -f '#', 'id', 'name', 'path'
+    foreach ($a in $Discovered) {
+        $marker = if ($a.Exists) { '[detected]' } else { '[generic/will create]' }
+        '{0,-4} {1,-16} {2,-22} {3} {4}' -f ("$i)"), $a.Id, $a.Label, $a.Path, $marker
         $i++
     }
 }
 
-function Prompt-Interactive {
+function Prompt-Interactive($Discovered) {
+    $detectedCount = @($Discovered | Where-Object { $_.Exists }).Count
     Write-Host ''
     Write-Host 'Install simworks-cli Agent Skill?'
-    Write-Host "Select agents by number (e.g. 1,3,4), id (cursor,codex), 'all', 'existing', or 'none'."
+    Write-Host "Scanned local agent skill directories ($detectedCount detected):"
+    Write-Host "Select by number (e.g. 1,2), id, custom path, 'detected', 'all', or 'none'."
     Write-Host ''
     $i = 1
-    foreach ($a in $AgentCatalog) {
-        $marker = if (Test-Path -LiteralPath $a.Path) { 'exists' } else { 'will create' }
-        '  {0,2}) {1,-22} ({2,-12}) [{3}]' -f $i, $a.Label, $a.Id, $marker
+    foreach ($a in $Discovered) {
+        $marker = if ($a.Exists) { 'detected' } else { 'will create' }
+        '  {0,2}) {1,-20} ({2,-12}) {3} [{4}]' -f $i, $a.Label, $a.Id, $a.Path, $marker
         $i++
     }
     Write-Host ''
-    $choice = Read-Host 'Choice [existing]'
-    if (-not $choice) { $choice = 'existing' }
-    $choice = ($choice.Trim().ToLower() -replace '\s', '')
+    $defaultChoice = if ($detectedCount -gt 0) { 'detected' } else { 'agents' }
+    $choice = Read-Host "Choice [$defaultChoice]"
+    if (-not $choice) { $choice = $defaultChoice }
+    $choice = $choice.Trim()
+    $lowerChoice = ($choice.ToLower() -replace '\s', '')
 
-    switch -Regex ($choice) {
+    switch -Regex ($lowerChoice) {
         '^(none|n|skip)$' {
             Write-Host 'Skipped Agent Skill install.'
             return @()
         }
-        '^(all|a)$' { return Select-All $true }
-        '^(existing|e)$' { return Select-All $false }
+        '^(all|a)$' { return Select-Scanned $Discovered $true }
+        '^(detected|existing|e)$' { return Select-Scanned $Discovered $false }
         default {
-            $ids = @()
+            $targets = @()
             foreach ($part in ($choice -split ',')) {
-                if (-not $part) { continue }
-                if ($part -match '^\d+$') {
-                    $idx = [int]$part
-                    if ($idx -ge 1 -and $idx -le $AgentCatalog.Count) {
-                        $ids += $AgentCatalog[$idx - 1].Id
+                $p = $part.Trim()
+                if (-not $p) { continue }
+                if ($p -match '^\d+$') {
+                    $idx = [int]$p
+                    if ($idx -ge 1 -and $idx -le $Discovered.Count) {
+                        $hit = $Discovered[$idx - 1]
+                        $targets += [pscustomobject]@{ Label = $hit.Label; Path = $hit.Path }
                     } else {
-                        Write-Warning "out of range: $part"
+                        Write-Warning "out of range: $p"
                     }
-                } elseif ($AgentCatalog | Where-Object { $_.Id -eq $part }) {
-                    $ids += $part
+                } elseif ($p -match '^[A-Za-z]:\\' -or $p.StartsWith('\') -or $p.StartsWith('~')) {
+                    $expanded = if ($p.StartsWith('~')) { Join-Path $env:USERPROFILE $p.Substring(1).TrimStart('\', '/') } else { $p }
+                    $targets += [pscustomobject]@{ Label = 'custom'; Path = $expanded }
                 } else {
-                    Write-Warning "unknown selection: $part"
+                    $targets += Resolve-IdToTarget $p $Discovered
                 }
             }
-            return ($ids | Select-Object -Unique)
+            return $targets
         }
     }
 }
 
+$discovered = Scan-AgentDirs
+
 if ($List) {
-    Show-List
+    Show-List $discovered
     exit 0
 }
 
-$selected = @()
+$targets = @()
 if ($Agents -or $env:SIMWORKS_CLI_SKILL_AGENTS) {
     $raw = if ($Agents) { $Agents } else { $env:SIMWORKS_CLI_SKILL_AGENTS }
-    $selected = @($raw -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($id in ($raw -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        $targets += Resolve-IdToTarget $id $discovered
+    }
 } elseif ($All -or $env:SIMWORKS_CLI_SKILL_ALL -eq '1') {
-    $selected = Select-All $true
+    $targets = Select-Scanned $discovered $true
 } elseif ($AllExisting) {
-    $selected = Select-All $false
-} elseif ($Interactive -or -not ($All -or $AllExisting -or $Agents)) {
-    $selected = Prompt-Interactive
+    $targets = Select-Scanned $discovered $false
+} elseif ($Dir -and $Dir.Count -gt 0 -and -not $Interactive) {
+    # Custom dirs only
+} else {
+    $targets = Prompt-Interactive $discovered
 }
 
-if (-not $selected -or $selected.Count -eq 0) {
-    Write-Host 'No agents selected; Skill not installed.'
+foreach ($d in $Dir) {
+    foreach ($part in ($d -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        $expanded = if ($part.StartsWith('~')) { Join-Path $env:USERPROFILE $part.Substring(1).TrimStart('\', '/') } else { $part }
+        $targets += [pscustomobject]@{ Label = 'custom'; Path = $expanded }
+    }
+}
+
+# Deduplicate by Path
+$uniqueTargets = @()
+$seenPaths = @{}
+foreach ($t in $targets) {
+    $k = $t.Path.ToLower()
+    if (-not $seenPaths.ContainsKey($k)) {
+        $seenPaths[$k] = $true
+        $uniqueTargets += $t
+    }
+}
+
+if (-not $uniqueTargets -or $uniqueTargets.Count -eq 0) {
+    Write-Host 'No agent skill directories selected; Skill not installed.'
     exit 0
 }
 
 $src = Resolve-SkillSrc
 $installed = 0
-foreach ($id in $selected) {
-    $agent = $AgentCatalog | Where-Object { $_.Id -eq $id } | Select-Object -First 1
-    if (-not $agent) {
-        Write-Warning "unknown agent id: $id"
-        continue
-    }
-    Write-Host "==> $($agent.Label) ($($agent.Id))"
-    Install-ToRoot $agent.Path $src
+foreach ($t in $uniqueTargets) {
+    Write-Host "==> $($t.Label) ($($t.Path))"
+    Install-ToRoot $t.Path $src
     $installed++
 }
 Write-Host ''

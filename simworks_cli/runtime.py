@@ -149,8 +149,8 @@ class RemoteSession:
     def shutdown(self) -> Any:
         return self._rpc({"op": "shutdown"})
 
-    def eval(self, script: str) -> None:
-        self._rpc({"op": "eval", "script": script})
+    def eval(self, script: str) -> Any:
+        return self._rpc({"op": "eval", "script": script})
 
     def getv(self, name: str) -> Any:
         return self._rpc({"op": "getv", "name": name})

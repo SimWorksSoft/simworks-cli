@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simworks-cli"
-version = "0.1.4"
+version = "0.1.5"
 description = "CLI for SimWorks FD Solutions and Interconnect (uses product Python APIs on the local machine)"
 readme = "README.md"
 license = { file = "LICENSE" }

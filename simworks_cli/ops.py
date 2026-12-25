@@ -470,6 +470,14 @@ _ADD_API: dict[str, tuple[str, bool]] = {
 
 ADD_KINDS = tuple(_ADD_API.keys())
 
+# Common aliases normalized to canonical ADD_KINDS keys.
+# Note: addfieldmonitor / addpowermonitor / adddftmonitor are identical (all create FDFP Power Monitor).
+_ADD_ALIASES: dict[str, str] = {
+    "gaussian_source": "gaussian",
+    "dft_monitor": "power_monitor",
+    "fdfp_monitor": "power_monitor",
+}
+
 
 def _coords_complete(
     x_pos: Optional[float], y_pos: Optional[float], z_pos: Optional[float]
@@ -530,6 +538,7 @@ def add_object(
     facets: Optional[list] = None,
 ) -> str:
     kind = kind.strip().lower()
+    kind = _ADD_ALIASES.get(kind, kind)
     if kind not in _ADD_API:
         raise ValueError(f"unknown add kind {kind!r}; choose from: {', '.join(ADD_KINDS)}")
     if vertices is not None or facets is not None:
